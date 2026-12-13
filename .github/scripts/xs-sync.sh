@@ -54,8 +54,10 @@ XS_TAG_FORMAT="${XS_TAG_FORMAT:-v%s}"
 XS_BRANCH_REGEX="${XS_BRANCH_REGEX:-^(main|release-v?[0-9]+(\\.[0-9]+)*(\\.x)?)\$}"
 # Paths that may differ from the upstream release tag (our patch set), as
 # shell globs matched against the full path ("*" also matches "/"). Besides the
-# xs-* workflows and scripts, this carries the admin store patch: the files it
-# edits, the adminstore*.go files we own, and the vendored xscaler modules.
+# xs-* workflows and scripts, this carries the admin store patch (the files it
+# edits, the adminstore*.go files we own, and the vendored xscaler modules), the
+# livestore replay patch and the service graph patch. A PR that patches another
+# upstream file adds it here, or the next sync PR fails its identity check.
 XS_PATCH_PATHS=(
   ".github/workflows/xs-*"
   ".github/scripts/xs-*"
@@ -74,6 +76,24 @@ XS_PATCH_PATHS=(
   "modules/overrides/user_configurable_overrides.go"
   "vendor/modules.txt"
   "vendor/github.com/xscaler/*"
+  "modules/distributor/receiver/shim.go"
+  "modules/distributor/receiver/shim_test.go"
+  # livestore replay
+  ".chloggen/fix-livestore-lookback-offset-leader.yaml"
+  "cmd/tempo/app/modules_test.go"
+  "docs/sources/tempo/configuration/_index.md"
+  "modules/livestore/config.go"
+  "modules/livestore/instance.go"
+  "modules/livestore/live_store.go"
+  "modules/livestore/live_store_catchup_test.go"
+  "modules/livestore/partition_reader.go"
+  "modules/livestore/partition_reader_test.go"
+  # service graph client peer attributes
+  ".chloggen/service-graph-client-peer-attributes.yaml"
+  "docs/sources/tempo/metrics-from-traces/service_graphs/_index.md"
+  "modules/generator/processor/servicegraphs/config.go"
+  "modules/generator/processor/servicegraphs/servicegraphs.go"
+  "modules/generator/processor/servicegraphs/servicegraphs_test.go"
 )
 # The namespace upstream must never own: paths that only this fork may carry.
 # Shell globs like XS_PATCH_PATHS, but workflows, scripts and actions only (not
