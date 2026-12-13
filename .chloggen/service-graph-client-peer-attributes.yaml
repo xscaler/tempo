@@ -1,0 +1,8 @@
+change_type: enhancement
+component: metrics-generator
+note: "Service graphs: add `client_peer_attributes`, attributes that name an uninstrumented server from client and producer spans only, such as `server.address`."
+issues: []
+subtext: |
+  A server that sent no span is no longer observed as zero seconds in
+  `traces_service_graph_request_server_seconds`.
+user: pathumf

@@ -43,6 +43,12 @@ type Config struct {
 	// Attributes are searched in the order they are provided
 	PeerAttributes []string `yaml:"peer_attributes"`
 
+	// ClientPeerAttributes are further attributes that name the peer of a call, searched
+	// after PeerAttributes and only on client and producer spans. For attributes that mean
+	// something else on the other side of a call: on a server span server.address is the
+	// server's own address, as the client asked for it, and net.peer.name is the client.
+	ClientPeerAttributes []string `yaml:"client_peer_attributes"`
+
 	// If enabled attribute value will be used for metric calculation
 	SpanMultiplierKey string `yaml:"span_multiplier_key"`
 

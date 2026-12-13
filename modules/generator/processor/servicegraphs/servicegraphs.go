@@ -266,7 +266,7 @@ func (p *Processor) consume(resourceSpans []*v1_trace.ResourceSpans) (err error)
 						e.Failed = e.Failed || p.spanFailed(span)
 						p.upsertDimensions(true, e.Dimensions, rs.Resource.Attributes, span.Attributes)
 						e.SpanMultiplier = spanMultiplier
-						p.upsertPeerNode(e, span.Attributes)
+						p.upsertPeerNode(e, span.Attributes, p.Cfg.PeerAttributes, p.Cfg.ClientPeerAttributes)
 						p.upsertDatabaseRequest(e, rs.Resource.Attributes, span)
 					})
 
@@ -289,7 +289,7 @@ func (p *Processor) consume(resourceSpans []*v1_trace.ResourceSpans) (err error)
 						e.Failed = e.Failed || p.spanFailed(span)
 						p.upsertDimensions(false, e.Dimensions, rs.Resource.Attributes, span.Attributes)
 						e.SpanMultiplier = spanMultiplier
-						p.upsertPeerNode(e, span.Attributes)
+						p.upsertPeerNode(e, span.Attributes, p.Cfg.PeerAttributes)
 					})
 				}
 
@@ -333,11 +333,15 @@ func (p *Processor) upsertDimensions(client bool, m map[string]string, resourceA
 	}
 }
 
-func (p *Processor) upsertPeerNode(e *store.Edge, spanAttr []*v1_common.KeyValue) {
-	for _, peerKey := range p.Cfg.PeerAttributes {
-		if v, ok := processor_util.FindAttributeValue(peerKey, spanAttr); ok {
-			e.PeerNode = v
-			return
+// upsertPeerNode names the edge's peer after the first attribute the span carries,
+// searching each list in order.
+func (p *Processor) upsertPeerNode(e *store.Edge, spanAttr []*v1_common.KeyValue, attributes ...[]string) {
+	for _, list := range attributes {
+		for _, peerKey := range list {
+			if v, ok := processor_util.FindAttributeValue(peerKey, spanAttr); ok {
+				e.PeerNode = v
+				return
+			}
 		}
 	}
 }
@@ -408,6 +412,13 @@ func (p *Processor) Shutdown(_ context.Context) {
 }
 
 func (p *Processor) onComplete(e *store.Edge) {
+	p.record(e, true)
+}
+
+// record updates the edge's metrics. A server that sent no span has no duration:
+// without hasServer it is left out of the server latency histogram, instead of
+// observed as zero seconds.
+func (p *Processor) record(e *store.Edge, hasServer bool) {
 	builder := p.registry.NewLabelBuilder()
 	builder.Add("client", e.ClientService)
 	builder.Add("server", e.ServerService)
@@ -458,7 +469,9 @@ func (p *Processor) onComplete(e *store.Edge) {
 			histogram.ObserveBorrowed(registryLabelValues, value, traceID, e.SpanMultiplier, updateTimeMs)
 		}
 
-		observe(p.serviceGraphRequestServerSecondsHistogram, e.ServerLatencySec)
+		if hasServer {
+			observe(p.serviceGraphRequestServerSecondsHistogram, e.ServerLatencySec)
+		}
 		observe(p.serviceGraphRequestClientSecondsHistogram, e.ClientLatencySec)
 
 		if p.Cfg.EnableMessagingSystemLatencyHistogram && e.ConnectionType == store.MessagingSystem {
@@ -516,7 +529,7 @@ func (p *Processor) onExpire(e *store.Edge) {
 			e.Dimensions[virtualNodeLabel] = "server"
 		}
 
-		p.onComplete(e)
+		p.record(e, false)
 		wasCounted = true
 	}
 

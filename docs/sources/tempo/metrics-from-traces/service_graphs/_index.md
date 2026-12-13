@@ -65,6 +65,9 @@ The processor detects virtual nodes in two ways:
 - **Uninstrumented server (missing server span):** A `client` span doesn't have its matching `server` span, but has a peer attribute present. In this case, the client called an external service that doesn't send spans. The processor uses the peer attribute value as the virtual server node name.
   - The default peer attributes are `peer.service`, `db.name`, `db.system`, and `db.system.name`.
   - The processor searches the attributes in order and uses the first match as the virtual node name.
+  - Attributes in `client_peer_attributes` are searched next, on client and producer spans only. Use it for `server.address`, which names the called host on a client span but the server itself on a server span. It's empty by default.
+
+An uninstrumented server has no duration, so the processor doesn't record these calls in `traces_service_graph_request_server_seconds`. `traces_service_graph_request_client_seconds` holds the duration the client saw.
 
 The processor identifies a database node when the span has at least one `db.namespace`, `db.name`, `db.system`, or `db.system.name` attribute.
 

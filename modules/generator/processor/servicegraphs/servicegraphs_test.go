@@ -1841,6 +1841,101 @@ func TestServiceGraphs_dbSystemNamePeerAttribute(t *testing.T) {
 	}
 }
 
+// TestServiceGraphs_clientPeerAttributes covers attributes that name the peer only on the
+// caller's side: a call to an uninstrumented host is named after its server.address, while a
+// root server span, whose server.address is whatever host the caller asked for, still has the
+// client "user".
+func TestServiceGraphs_clientPeerAttributes(t *testing.T) {
+	attr := func(key, value string) *v1.KeyValue {
+		return &v1.KeyValue{Key: key, Value: &v1.AnyValue{Value: &v1.AnyValue_StringValue{StringValue: value}}}
+	}
+	edge := func(client, server string) labels.Labels {
+		return labels.FromMap(map[string]string{"client": client, "server": server, "connection_type": "virtual_node"})
+	}
+	const (
+		client   = tracev1.Span_SPAN_KIND_CLIENT
+		producer = tracev1.Span_SPAN_KIND_PRODUCER
+		server   = tracev1.Span_SPAN_KIND_SERVER
+	)
+
+	for _, tc := range []struct {
+		name     string
+		kind     tracev1.Span_SpanKind
+		attrs    []*v1.KeyValue
+		expected labels.Labels
+		absent   []labels.Labels
+	}{
+		{name: "client span", kind: client, attrs: []*v1.KeyValue{attr("server.address", "pay.example.com")}, expected: edge("svc-a", "pay.example.com")},
+		{name: "producer span", kind: producer, attrs: []*v1.KeyValue{attr("server.address", "broker")}, expected: edge("svc-a", "broker")},
+		{name: "older attribute", kind: client, attrs: []*v1.KeyValue{attr("net.peer.name", "pay.example.com")}, expected: edge("svc-a", "pay.example.com")},
+		{
+			name: "peer_attributes first", kind: client,
+			attrs:    []*v1.KeyValue{attr("server.address", "pay.example.com"), attr("peer.service", "payments")},
+			expected: edge("svc-a", "payments"), absent: []labels.Labels{edge("svc-a", "pay.example.com")},
+		},
+		{
+			name: "root server span", kind: server,
+			attrs:    []*v1.KeyValue{attr("server.address", "any.host.example.com"), attr("net.peer.name", "203.0.113.9")},
+			expected: edge("user", "svc-a"), absent: []labels.Labels{edge("any.host.example.com", "svc-a"), edge("203.0.113.9", "svc-a")},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testRegistry := registry.NewTestRegistry()
+
+			cfg := Config{}
+			cfg.RegisterFlagsAndApplyDefaults("", nil)
+			cfg.Wait = time.Nanosecond
+			cfg.ClientPeerAttributes = []string{"server.address", "net.peer.name"}
+
+			p, err := New(cfg, "test", testRegistry, log.NewNopLogger(), prometheus.NewCounter(prometheus.CounterOpts{}), prometheus.NewCounter(prometheus.CounterOpts{}))
+			require.NoError(t, err)
+			defer p.Shutdown(context.Background())
+
+			p.PushSpans(context.Background(), &tempopb.PushSpansRequest{Batches: []*tracev1.ResourceSpans{
+				makeServiceGraphBatch("svc-a", tc.kind, []byte{0x4a}, []byte{0x4b}, nil, tc.attrs...),
+			}})
+			p.(*Processor).store.Expire()
+
+			assert.Equal(t, 1.0, testRegistry.Query("traces_service_graph_request_total", tc.expected))
+			for _, l := range tc.absent {
+				assert.Equal(t, 0.0, testRegistry.Query("traces_service_graph_request_total", l))
+			}
+		})
+	}
+}
+
+// TestServiceGraphs_virtualServerHasNoLatency checks that a server that sent no span is left
+// out of the server latency histogram, and not observed as zero seconds.
+func TestServiceGraphs_virtualServerHasNoLatency(t *testing.T) {
+	testRegistry := registry.NewTestRegistry()
+
+	cfg := Config{}
+	cfg.RegisterFlagsAndApplyDefaults("", nil)
+	cfg.Wait = time.Nanosecond
+
+	p, err := New(cfg, "test", testRegistry, log.NewNopLogger(), prometheus.NewCounter(prometheus.CounterOpts{}), prometheus.NewCounter(prometheus.CounterOpts{}))
+	require.NoError(t, err)
+	defer p.Shutdown(context.Background())
+
+	request, err := loadTestData("testdata/trace-with-virtual-nodes.json")
+	require.NoError(t, err)
+	p.PushSpans(context.Background(), request)
+	p.(*Processor).store.Expire()
+
+	const (
+		clientCount = "traces_service_graph_request_client_seconds_count"
+		serverCount = "traces_service_graph_request_server_seconds_count"
+	)
+	missingClient := labels.FromMap(map[string]string{"client": "user", "server": "mythical-server", "connection_type": "virtual_node"})
+	assert.Equal(t, 1.0, testRegistry.Query("traces_service_graph_request_total", missingClient))
+	assert.Equal(t, 1.0, testRegistry.Query(serverCount, missingClient))
+
+	missingServer := labels.FromMap(map[string]string{"client": "mythical-requester", "server": "external-payments-platform", "connection_type": "virtual_node"})
+	assert.Equal(t, 1.0, testRegistry.Query("traces_service_graph_request_total", missingServer))
+	assert.Equal(t, 1.0, testRegistry.Query(clientCount, missingServer))
+	assert.Equal(t, 0.0, testRegistry.Query(serverCount, missingServer))
+}
+
 // TestServiceGraphs_emptyServiceNameServerSpanInfersVirtualNodeFromPeer covers
 // the degenerate case where the server resource carries a present-but-empty
 // service.name: ServerService stays empty, the edge never completes, and on
