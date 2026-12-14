@@ -100,7 +100,7 @@ xs_ver_gt 2.9.20 3.0.0 && r=yes || r=no
 expect "gt major" "no" "${r}"
 
 # patch path rules
-for p in .github/workflows/xs-test.yml .github/scripts/xs-sync.sh go.mod docs/sources/tempo/configuration/manifest.md modules/frontend/docs/config-reference.md modules/overrides/adminstore_bucket.go modules/overrides/adminstore_gate.go modules/distributor/distributor.go modules/distributor/adminstore_gate_test.go vendor/modules.txt vendor/github.com/xscaler/dskit/xstenant/source.go modules/distributor/receiver/shim.go modules/livestore/live_store.go modules/generator/processor/servicegraphs/servicegraphs.go; do
+for p in .github/workflows/xs-test.yml .github/scripts/xs-sync.sh go.mod docs/sources/tempo/configuration/manifest.md modules/frontend/docs/config-reference.md modules/overrides/adminstore_bucket.go modules/overrides/adminstore_gate.go modules/distributor/distributor.go modules/distributor/adminstore_gate_test.go vendor/modules.txt vendor/github.com/xscaler/dskit/xstenant/source.go modules/distributor/receiver/shim.go modules/livestore/live_store.go modules/generator/processor/servicegraphs/servicegraphs.go modules/generator/registry/native_histogram.go; do
   xs_path_allowed "${p}" && r=yes || r=no
   expect "allowed ${p}" "yes" "${r}"
 done

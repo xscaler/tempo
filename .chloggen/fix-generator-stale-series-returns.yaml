@@ -1,0 +1,8 @@
+change_type: bug_fix
+component: metrics-generator
+note: "Native histograms: keep collecting a tenant's metrics when a series removed as stale comes back within the same minute."
+issues: []
+subtext: |
+  With `generate_native_histograms` set to `both`, the returning series failed the whole collection with
+  `out of order sample`, so the tenant had no new samples for any generated metric until the next minute.
+user: pathumf
