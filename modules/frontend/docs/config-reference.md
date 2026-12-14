@@ -454,6 +454,7 @@ metrics_generator:
                 - db.name
                 - db.system
                 - db.system.name
+            client_peer_attributes: []
             span_multiplier_key: ""
             enable_tracestate_span_multiplier: false
             enable_virtual_node_label: false

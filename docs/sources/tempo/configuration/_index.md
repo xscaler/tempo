@@ -801,6 +801,13 @@ metrics_generator:
             # Example: ["peer.service", "db.name", "db.system", "host.name"]
             [peer_attributes: <list of string> | default = ["peer.service", "db.name", "db.system", "db.system.name"] ]
 
+            # Further attributes that name the peer of a call, searched after
+            # peer_attributes and only on client and producer spans. Use it for
+            # attributes that mean something else on a server span, such as
+            # server.address (the server's own address) or net.peer.name (the client).
+            # Example: ["server.address", "net.peer.name"]
+            [client_peer_attributes: <list of string> | default = [] ]
+
             # Attribute Key to multiply span metrics
             # Note that the attribute name is searched for in both
             # resource and span level attributes
