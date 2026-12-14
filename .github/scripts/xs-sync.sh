@@ -94,6 +94,10 @@ XS_PATCH_PATHS=(
   "modules/generator/processor/servicegraphs/config.go"
   "modules/generator/processor/servicegraphs/servicegraphs.go"
   "modules/generator/processor/servicegraphs/servicegraphs_test.go"
+  # native histogram series that return within a minute
+  ".chloggen/fix-generator-stale-series-returns.yaml"
+  "modules/generator/registry/native_histogram.go"
+  "modules/generator/registry/native_histogram_test.go"
 )
 # The namespace upstream must never own: paths that only this fork may carry.
 # Shell globs like XS_PATCH_PATHS, but workflows, scripts and actions only (not

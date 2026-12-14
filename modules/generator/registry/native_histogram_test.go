@@ -2,6 +2,7 @@ package registry
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/prometheus/prometheus/model/exemplar"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/storage"
+	"github.com/prometheus/prometheus/tsdb/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -972,6 +974,45 @@ func Test_nativeHistogram_leadingZero(t *testing.T) {
 			assert.NotEqual(t, endOfLastMinuteMs, s.t, "Second collection should have no classic leading zeros")
 		}
 	})
+}
+
+// A series that the stale cleanup removed can come back within the same minute.
+// Its leading zero is then older than the last sample the WAL holds for it, and
+// the WAL rejects it. That must not fail the collection, which would drop the
+// samples of every metric of the tenant until the next minute.
+func Test_nativeHistogram_staleSeriesReturnsWithinTheMinute(t *testing.T) {
+	for _, mode := range []HistogramMode{HistogramModeClassic, HistogramModeNative, HistogramModeBoth} {
+		t.Run(HistogramModeToString[mode], func(t *testing.T) {
+			wal, err := agent.Open(slog.New(slog.DiscardHandler), nil, nil, t.TempDir(), agent.DefaultOptions())
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, wal.Close()) })
+
+			overrides := &mockOverrides{
+				nativeHistogramBucketFactor:     1.5,
+				nativeHistogramMaxBucketNumber:  100,
+				nativeHistogramMinResetDuration: 15 * time.Minute,
+			}
+			h := newNativeHistogram("test_histogram", []float64{1, 2}, noopLimiter, "trace_id", mode, nil, testTenant, overrides, 15*time.Minute)
+			lbls := buildTestLabels([]string{"label"}, []string{"value-1"})
+			collect := func(at time.Time) {
+				t.Helper()
+				appender := wal.Appender(t.Context())
+				require.NoError(t, h.collectMetrics(appender, at.UnixMilli()))
+				require.NoError(t, appender.Commit())
+			}
+
+			minute := time.Now().Truncate(time.Minute)
+			h.ObserveWithExemplar(lbls, 1.5, "trace-1", 1.0)
+			collect(minute.Add(time.Second))
+
+			h.removeStaleSeries(time.Now().Add(time.Hour).UnixMilli())
+			require.Zero(t, h.countActiveSeries())
+
+			h.ObserveWithExemplar(lbls, 1.5, "trace-2", 1.0)
+			collect(minute.Add(16 * time.Second))
+			collect(minute.Add(31 * time.Second))
+		})
+	}
 }
 
 // TestNewNativeHistogram_SortsUnsortedBuckets verifies newNativeHistogram
